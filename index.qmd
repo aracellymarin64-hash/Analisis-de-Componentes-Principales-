@@ -1,0 +1,286 @@
+---
+title: "Analisis de los Componentes Principales"
+subtitle: "Ejercicio aplicado - Grupo 3"
+author: 
+  - name: "Aracelly Marin Quintero<br>Luisa Fernanda Acosta Mesa<br>Yenifer Echeverry Rubio<br>Gustavo Andres Gonzalez "
+    affiliation: "Escuela Superior de Administración Pública - ESAP"
+    affiliation-url: "https://www.esap.edu.co/"
+date: today
+lang: es
+title-block-banner: "#98b6ed"
+
+format:
+  html:
+    page-layout: full
+    fontsize: 14pt
+    toc: true
+    toc-depth: 3
+    toc-location: right
+    number-sections: true
+    code-fold: true
+    code-summary: "Ver código"
+    code-copy: true
+    theme: cosmo
+    highlight-style: monokai
+    html-math-method: katex
+    smooth-scroll: true
+    link-external-newwindow: true
+    code-overflow: scroll
+    
+editor: source
+
+knitr:
+  opts_chunk:
+    message: false
+    warning: false
+    fig.align: center
+    fig.width: 6
+    fig.height: 6
+    out.width: "70%"
+---
+
+```{r}
+#| echo: false
+#| results: asis
+if (file.exists("Logo_Esap.png")) {
+  cat('<div style="position:absolute; top:10px; right:10px;"><img src="Logo_Esap.png" width="180" alt="Logo ESAP"></div>')
+}
+```
+
+```{=html}
+<style>
+:not(pre) > code:not(.sourceCode) {
+  color: #003366 !important;
+  background-color: #e8edf5 !important;
+  font-weight: 500;
+  border-radius: 4px;
+  padding: 2px 5px;
+}
+</style>
+```
+
+# Cargar Paquetes
+
+```{r}
+#| message: false
+#| warning: false
+#| code-fold: true
+#| code-summary: Ver código
+
+library(caret)
+library(rpart)
+library(randomForest)
+library(ggplot2)
+
+
+
+```
+
+# .Actividades para los estudiantes
+
+## .Actividad 1. Comprensión conceptual
+
+**Responda con sus propias palabras:**
+
+### ¿Qué es el Análisis de Componentes Principales?
+
+Es una técnica estadística que permite reducir un conjunto grande de variables a un número menor de componentes, conservando la mayor cantidad posible de información. Facilita el análisis y la interpretación de datos.
+
+### ¿Cuál es el objetivo de reducir la dimensionalidad?
+
+El objetivo es simplificar el análisis cuando existen muchas variables relacionadas entre sí, evitando información repetida y facilitando la identificación de patrones y tendencias.
+
+### ¿Qué diferencia existe entre una variable original y un componente principal?
+
+Una variable original es un dato que se mide directamente, como pobreza, desempleo o cobertura educativa. Un componente principal es una combinación matemática de varias variables originales que resume parte de su información.
+
+### ¿Qué representan los valores propios?
+
+Representan la cantidad de variabilidad o información que explica cada componente principal. Cuanto mayor sea el valor propio, mayor será la información que recoge ese componente.
+
+### ¿Por qué no es correcto seleccionar el mejor modelo utilizando el conjunto de prueba repetidamente?
+
+Porque cada consulta a la prueba puede influir en la decisión de cambiar el algoritmo o sus ajustes. Después de varias comparaciones, el resultado puede parecer favorable simplemente porque se eligió el modelo que se adaptó mejor a esa muestra. La selección debe basarse en la validación cruzada del entrenamiento y la prueba debe utilizarse únicamente para verificar el modelo ya elegido.
+
+### ¿Cómo se calcula la proporción de varianza explicada?
+
+Se divide el valor propio de cada componente entre la suma de todos los valores propios y se multiplica por 100 para obtener el porcentaje.
+
+### ¿Qué información proporcionan las cargas de los componentes?
+
+Indican qué variables tienen mayor influencia en cada componente y permiten identificar cuáles tienen una relación positiva o negativa con él.
+
+### ¿Qué son las puntuaciones de los componentes?
+
+Son los valores que obtiene cada observación, en este caso cada municipio, dentro de los componentes principales. Permiten comparar municipios e identificar cuáles presentan características similares o diferentes.
+
+### ¿Por qué puede ser necesario estandarizar las variables?
+
+Porque las variables pueden estar expresadas en diferentes unidades o escalas. La estandarización permite compararlas en condiciones equivalentes y evita que una variable domine el análisis por tener valores numéricos más grandes.
+
+### ¿Qué representa el gráfico de sedimentación?
+
+Es un gráfico que muestra los valores propios de los componentes principales. Permite observar cuáles explican mayor variabilidad y ayuda a decidir cuántos componentes se deben conservar.
+
+### ¿Por qué PCA no permite establecer relaciones causales?
+
+Porque el PCA identifica patrones, asociaciones y variaciones entre variables, pero no demuestra que una variable sea la causa de otra. Es una técnica de análisis exploratorio, no de comprobación de causalidad.
+
+```{r}
+library(tidyverse)
+
+set.seed(123)
+n <- 100
+
+# Dos factores latentes que generan la correlación entre variables
+desarrollo <- rnorm(n)
+ruralidad  <- rnorm(n)
+
+datos_municipios <- tibble(
+  municipio = paste("Municipio", 1:n),
+  pobreza = 40 - 12 * desarrollo + 4 * ruralidad + rnorm(n, 0, 5),
+  cobertura_educativa = 85 + 6 * desarrollo - 2 * ruralidad + rnorm(n, 0, 4),
+  cobertura_acueducto = 75 + 10 * desarrollo - 6 * ruralidad + rnorm(n, 0, 6),
+  cobertura_alcantarillado = 60 + 13 * desarrollo - 8 * ruralidad + rnorm(n, 0, 7),
+  acceso_salud = 80 + 8 * desarrollo - 3 * ruralidad + rnorm(n, 0, 5),
+  desempleo = 12 - 3 * desarrollo + 1 * ruralidad + rnorm(n, 0, 2),
+  inversion_social = 100 + 20 * desarrollo + rnorm(n, 0, 15)
+) %>%
+  mutate(
+    across(
+      c(pobreza, cobertura_educativa,
+        cobertura_acueducto, cobertura_alcantarillado,
+        acceso_salud, desempleo),
+      ~ pmin(pmax(.x, 0), 100)
+    ),
+    inversion_social = pmax(inversion_social, 50)
+  )
+```
+
+
+```{r}
+dim(datos_municipios)
+```
+
+
+```{r}
+library(tidyverse)
+
+indicadores <- datos_municipios %>%
+  select(
+    pobreza,
+    cobertura_educativa,
+    cobertura_acueducto,
+    cobertura_alcantarillado,
+    acceso_salud,
+    desempleo,
+    inversion_social
+  )
+
+head(indicadores)
+```
+
+```{r}
+library(tidyverse)
+
+indicadores_num <- indicadores %>% select(where(is.numeric))
+
+colSums(is.na(indicadores_num))
+summary(indicadores_num)
+```
+```{r}
+#| fig-cap: "Matriz de correlaciones entre los indicadores"
+#| fig-width: 8
+#| fig-height: 8
+
+library(corrplot)
+
+cor_mat <- cor(indicadores_num)
+corrplot(cor_mat, method = "color", type = "upper",
+         addCoef.col = "black", number.cex = 0.8,
+         tl.col = "black", tl.cex = 0.8, tl.srt = 45)
+```
+```{r}
+pca <- prcomp(indicadores_num, center = TRUE, scale. = TRUE)
+
+summary(pca)
+
+```
+La matriz de correlaciones muestra asociaciones fuertes entre los
+indicadores. La pobreza se relaciona de forma inversa con las coberturas de
+educación, acueducto, alcantarillado y salud (entre -0.76 y -0.83), y de
+forma directa con el desempleo (0.72). Las coberturas están positivamente
+correlacionadas entre sí (entre 0.64 y 0.83). Esta estructura de
+dependencia justifica aplicar un análisis de componentes principales.
+
+
+```{r}
+library(ggplot2)
+
+cargas <- as.data.frame(pca$rotation[, 1:2])
+cargas$variable <- rownames(cargas)
+
+ggplot(cargas, aes(x = 0, y = 0, xend = PC1, yend = PC2)) +
+  geom_segment(arrow = arrow(length = unit(0.25, "cm")), color = "steelblue") +
+  geom_text(aes(x = PC1, y = PC2, label = variable), vjust = -0.5, size = 3.5) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  labs(x = "PC1 (72.3 %)", y = "PC2 (7.7 %)",
+       title = "Cargas de las variables en PC1 y PC2") +
+  theme_minimal()
+
+```
+El primer componente (PC1) se interpreta como un índice de desarrollo
+municipal: las coberturas y la inversión social cargan positivamente, y la
+pobreza y el desempleo negativamente. El segundo componente (PC2) está
+dominado por la inversión social (carga de -0.90), por lo que representa una
+dimensión distinta al nivel de desarrollo.
+```{r}
+
+library(ggplot2)
+
+varianza <- data.frame(
+  componente = factor(paste0("PC", 1:7), levels = paste0("PC", 1:7)),
+  porcentaje = 100 * pca$sdev^2 / sum(pca$sdev^2)
+)
+
+ggplot(varianza, aes(x = componente, y = porcentaje)) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = round(porcentaje, 1)), vjust = -0.5) +
+  labs(y = "Varianza explicada (%)", title = "Scree plot") +
+  theme_minimal()
+```
+
+```{r}
+scores <- as.data.frame(pca$x[, 1:2])
+scores$municipio <- datos_municipios$municipio
+
+ggplot(scores, aes(x = PC1, y = PC2)) +
+  geom_point(color = "steelblue", alpha = 0.7) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  labs(x = "PC1 (72.3 %)", y = "PC2 (7.7 %)",
+       title = "Municipios en el plano de los dos primeros componentes") +
+  theme_minimal()
+```
+
+```{r}
+ranking <- scores %>%
+  arrange(desc(PC1)) %>%
+  select(municipio, PC1, PC2)
+
+head(ranking, 10)   # 10 municipios con mayor desarrollo
+tail(ranking, 10)   # 10 con mayor rezago
+```
+
+Ordenando los municipios por PC1 se identifican los de mayor desarrollo
+(valores más altos) y los de mayor rezago (valores más bajos, como el
+Municipio 72 y el Municipio 64).
+ 
+ ## Conclusiones
+
+El PCA permitió reducir siete indicadores a dos dimensiones que explican el
+80 % de la variabilidad. El primer componente funciona como un índice de
+desarrollo municipal y permite ordenar los territorios. Este análisis
+describe asociaciones entre variables; no permite establecer relaciones
+causales.
